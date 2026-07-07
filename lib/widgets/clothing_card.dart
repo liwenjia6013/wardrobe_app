@@ -17,7 +17,8 @@ class ClothingCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Card(
+    return RepaintBoundary(
+      child: Card(
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
@@ -26,9 +27,9 @@ class ClothingCard extends StatelessWidget {
           children: [
             Expanded(
               child: item.imagePath != null
-                  ? Image.file(File(item.imagePath!), fit: BoxFit.cover,
-                      errorBuilder: (_, __, ___) => _placeholder())
-                  : _placeholder(),
+                ? Image.file(File(item.imagePath!), fit: BoxFit.cover, cacheWidth: 360,
+                    errorBuilder: (_, __, ___) => _placeholder())
+                : _placeholder(),
             ),
             Padding(
               padding: const EdgeInsets.all(8),
@@ -47,6 +48,7 @@ class ClothingCard extends StatelessWidget {
           ],
         ),
       ),
+    ),
     );
   }
 

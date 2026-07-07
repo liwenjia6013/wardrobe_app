@@ -20,7 +20,7 @@ class DetailScreen extends StatelessWidget {
         if (item.imagePath != null)
           ClipRRect(borderRadius: BorderRadius.circular(12),
             child: Image.file(File(item.imagePath!), width: double.infinity, height: 280, fit: BoxFit.cover,
-                errorBuilder: (_, __, ___) => _placeholder())),
+                cacheHeight: 560, errorBuilder: (_, __, ___) => _placeholder())),
         if (item.imagePath == null) _placeholder(),
         const SizedBox(height: 20),
         _buildRow('名称', item.name), _buildRow('分类', item.category), _buildRow('颜色', item.color),

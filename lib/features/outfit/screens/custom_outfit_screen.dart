@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import '../../../core/app_settings.dart';
 import '../../../models/clothing.dart';
 import '../../../services/clothing_repository.dart';
-import '../services/outfit_recommender.dart';
+import '../models/outfit_recommendation.dart';
 
 /// 自定义搭配页面
 class CustomOutfitScreen extends StatefulWidget {
@@ -83,7 +83,7 @@ class _CustomOutfitScreenState extends State<CustomOutfitScreen> {
               DropdownButtonFormField<String>(
                 value: _style,
                 decoration: const InputDecoration(labelText: '风格'),
-                items: OutfitRecommender.styleOptions
+                items: OutfitRecommendation.styleOptions
                     .where((s) => s != '不限')
                     .map((s) => DropdownMenuItem(value: s, child: Text(s)))
                     .toList(),

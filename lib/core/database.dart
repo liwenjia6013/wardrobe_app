@@ -11,9 +11,18 @@ class DatabaseInit {
 
   static Future<Database> get database async {
     if (_instance != null) return _instance!;
-    await _detectFts5();
-    _instance = await _init();
+    // ponytail: guard against concurrent init from IndexedStack loading both tabs at once
+    if (_initLock != null) return _initLock!;
+    _initLock = _initWithFts5();
+    _instance = await _initLock;
+    _initLock = null;
     return _instance!;
+  }
+  static Future<Database>? _initLock;
+
+  static Future<Database> _initWithFts5() async {
+    await _detectFts5();
+    return _init();
   }
 
   /// 检测当前设备是否支持 FTS5（先于数据库打开执行）

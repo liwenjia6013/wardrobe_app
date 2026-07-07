@@ -80,7 +80,8 @@ class _BatchAddScreenState extends State<BatchAddScreen> {
                 width: 70, height: 70, margin: const EdgeInsets.only(right: 8),
                 decoration: BoxDecoration(borderRadius: BorderRadius.circular(8)),
                 clipBehavior: Clip.antiAlias,
-                child: Image.file(File(_images[i].path), fit: BoxFit.cover),
+                child: Image.file(File(_images[i].path), width: 70, height: 70, fit: BoxFit.cover,
+                    cacheWidth: 140, cacheHeight: 140),
               ),
             ),
           ),
@@ -151,7 +152,8 @@ class _BatchAddScreenState extends State<BatchAddScreen> {
             leading: ClipRRect(
               borderRadius: BorderRadius.circular(6),
               child: SizedBox(width: 36, height: 36,
-                child: Image.file(File(r.path), fit: BoxFit.cover)),
+                child: Image.file(File(r.path), width: 36, height: 36, fit: BoxFit.cover,
+                    cacheWidth: 72, cacheHeight: 72)),
             ),
             title: Text(r.name, style: const TextStyle(fontSize: 14)),
             trailing: Icon(

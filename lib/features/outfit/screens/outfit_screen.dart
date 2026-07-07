@@ -1,9 +1,11 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
 import '../../../core/app_settings.dart';
 import '../../../models/clothing.dart';
-import '../services/outfit_service.dart';
-import '../services/outfit_recommender.dart';
+import '../../../services/clothing_repository.dart';
+import '../services/weather_service.dart';
+import '../services/llm_outfit_service.dart';
 import '../models/weather_info.dart';
 import '../models/outfit_recommendation.dart';
 import 'outfit_detail_sheet.dart';
@@ -15,9 +17,10 @@ class OutfitScreen extends StatefulWidget {
 }
 
 class _OutfitScreenState extends State<OutfitScreen> {
-  final _service = OutfitService();
+  final _repo = ClothingRepository();
   OutfitResult? _result;
   bool _loading = false;
+  bool _loadingRecs = false;
   String? _error;
   Set<String> _savedKeys = {};
   bool _grid = true;
@@ -35,17 +38,61 @@ class _OutfitScreenState extends State<OutfitScreen> {
   Future<void> _load() async {
     setState(() => _loading = true);
     try {
-      final result = await _service.loadRecommendations();
-      if (result == null) {
+      // ponytail: render weather+style immediately, cards load async
+      final city = await AppSettings.getCity();
+      if (city.isEmpty) {
         setState(() { _loading = false; _error = '请先在「我的」页面设置城市'; });
         return;
       }
-      // ponytail: load saved state
+      final weather = await WeatherService.fetchWeather(city);
+      final style = await AppSettings.getStyle();
+      setState(() { _result = OutfitResult(weather: weather, style: style, recommendations: []); _loading = false; _loadingRecs = true; });
+
+      // background fetch LLM recs
+      final wardrobe = await _repo.getAll();
+      List<OutfitRecommendation> recs;
+      try {
+        recs = await LlmOutfitService.recommend(wardrobe: wardrobe, weather: weather, style: style);
+      } catch (_) {
+        recs = [];
+      }
+      if (!mounted) return;
       _savedKeys = await _loadSavedKeys();
-      setState(() { _result = result; _loading = false; _error = null; });
+      setState(() {
+        _result = OutfitResult(
+          weather: weather, style: style, recommendations: recs.take(6).toList(),
+          missingHint: _detectMissing(wardrobe, weather.temperature),
+          llmFeedback: LlmOutfitService.lastFeedback,
+        );
+        _loadingRecs = false;
+        _error = null;
+      });
     } catch (e) {
       setState(() { _loading = false; _error = '$e'; });
     }
+  }
+
+  List<String> _detectMissing(List<ClothingItem> wardrobe, double temp) {
+    const essentials = {'上衣', '下装'};
+    final missing = <String>[];
+    for (final cat in essentials) {
+      final ok = wardrobe.any((i) => i.category == cat && _seasonMatch(i, temp));
+      if (!ok) missing.add(cat);
+    }
+    if (temp < 15) {
+      final hasOuter = wardrobe.any((i) => i.category == '外套' && _seasonMatch(i, temp));
+      if (!hasOuter) missing.add('外套');
+    }
+    return missing;
+  }
+
+  bool _seasonMatch(ClothingItem item, double temp) {
+    final seasons = item.seasons.map((s) => s.toLowerCase()).toSet();
+    if (seasons.isEmpty) return true;
+    if (temp > 30) return seasons.contains('夏');
+    if (temp > 20) return seasons.any((s) => {'春', '夏', '秋'}.contains(s));
+    if (temp > 10) return seasons.any((s) => {'春', '秋'}.contains(s));
+    return seasons.any((s) => {'冬', '秋'}.contains(s));
   }
 
   Future<Set<String>> _loadSavedKeys() async {
@@ -82,11 +129,21 @@ class _OutfitScreenState extends State<OutfitScreen> {
 
   Future<void> _switchStyle(String style) async {
     if (_result == null) return;
-    setState(() => _loading = true);
+    setState(() { _result = OutfitResult(weather: _result!.weather, style: style, recommendations: []); _loading = false; _loadingRecs = true; });
     try {
-      final result = await _service.switchStyle(_result!.weather, style);
+      await AppSettings.setStyle(style);
+      final wardrobe = await _repo.getAll();
+      List<OutfitRecommendation> recs;
+      try {
+        recs = await LlmOutfitService.recommend(wardrobe: wardrobe, weather: _result!.weather, style: style);
+      } catch (_) {
+        recs = [];
+      }
       if (!mounted) return;
-      setState(() { _result = result; _loading = false; _error = null; });
+      setState(() {
+        _result = OutfitResult(weather: _result!.weather, style: style, recommendations: recs);
+        _loading = false; _loadingRecs = false; _error = null;
+      });
     } catch (e) {
       if (!mounted) return;
       setState(() => _loading = false);
@@ -105,7 +162,13 @@ class _OutfitScreenState extends State<OutfitScreen> {
           if (_loading)
             const Expanded(child: Center(child: CircularProgressIndicator())),
           if (_result != null && !_loading)
-            Expanded(child: _buildRecommendations()),
+            Expanded(child: _loadingRecs
+              ? const Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  SizedBox(width: 40, height: 40, child: CircularProgressIndicator(strokeWidth: 3)),
+                  SizedBox(height: 16),
+                  Text('AI 正在搭配推荐方案...', style: TextStyle(fontSize: 14, color: Colors.grey)),
+                ]))
+              : _buildRecommendations()),
         ],
       ),
     );
@@ -183,27 +246,43 @@ class _OutfitScreenState extends State<OutfitScreen> {
   }
 
   Widget _buildStyleChips() {
+    final cur = _result!.style;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      child: SizedBox(
-        height: 36,
-        child: ListView.separated(
-          scrollDirection: Axis.horizontal,
-          itemCount: OutfitRecommender.styleOptions.length,
-          separatorBuilder: (_, __) => const SizedBox(width: 6),
-          itemBuilder: (ctx, i) {
-            final s = OutfitRecommender.styleOptions[i];
-            final active = s == _result!.style;
-            return FilterChip(
-              label: Text(s, style: TextStyle(fontSize: 12, color: active ? Colors.white : null)),
-              selected: active,
-              onSelected: (_) => _switchStyle(s),
-              selectedColor: Theme.of(context).colorScheme.primary,
-              checkmarkColor: Colors.white,
-              visualDensity: VisualDensity.compact,
-            );
-          },
+      child: Row(children: [
+        Text('风格：', style: TextStyle(fontSize: 13, color: Colors.grey[700])),
+        const SizedBox(width: 8),
+        GestureDetector(
+          onTap: () => _showStylePicker(cur),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+              border: Border.all(color: Colors.grey.shade300),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              Text(cur, style: TextStyle(fontSize: 14, color: Theme.of(context).colorScheme.primary)),
+              const SizedBox(width: 4),
+              Icon(Icons.arrow_drop_down, size: 20, color: Colors.grey.shade600),
+            ]),
+          ),
         ),
+      ]),
+    );
+  }
+
+  void _showStylePicker(String cur) {
+    showModalBottomSheet(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          for (final s in OutfitRecommendation.styleOptions)
+            ListTile(
+              title: Text(s, style: TextStyle(fontWeight: s == cur ? FontWeight.bold : FontWeight.normal)),
+              trailing: s == cur ? Icon(Icons.check, size: 20, color: Theme.of(context).colorScheme.primary) : null,
+              onTap: () { Navigator.pop(ctx); if (s != cur) _switchStyle(s); },
+            ),
+        ]),
       ),
     );
   }
@@ -211,23 +290,40 @@ class _OutfitScreenState extends State<OutfitScreen> {
   Widget _buildRecommendations() {
     final recs = _result!.recommendations;
     if (recs.isEmpty) {
+      final feedback = _result!.llmFeedback;
       return Center(
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          const Icon(Icons.checkroom, size: 64, color: Colors.grey),
-          const SizedBox(height: 12),
-          Text('当前天气暂无合适穿搭推荐',
-            style: TextStyle(fontSize: 16, color: Colors.grey[500])),
-        ]),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(24),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            const Icon(Icons.checkroom, size: 64, color: Colors.grey),
+            const SizedBox(height: 12),
+            Text(feedback != null ? 'AI 给出的建议：' : '当前天气暂无合适穿搭推荐',
+              style: TextStyle(fontSize: 16, color: Colors.grey[500])),
+            if (feedback != null) ...[
+              const SizedBox(height: 12),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: Colors.blue.shade50,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(feedback, style: TextStyle(fontSize: 13, color: Colors.blue.shade800, height: 1.5)),
+              ),
+            ],
+          ]),
+        ),
       );
     }
     return _grid ? _buildGrid(recs) : _buildList(recs);
   }
 
   Widget _buildGrid(List<OutfitRecommendation> recs) {
-    return GridView.builder(
+    return MasonryGridView.count(
+      crossAxisCount: 2,
+      mainAxisSpacing: 8,
+      crossAxisSpacing: 8,
       padding: const EdgeInsets.all(8),
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 2, childAspectRatio: 0.65, crossAxisSpacing: 8, mainAxisSpacing: 8),
       itemCount: recs.length,
       itemBuilder: (_, i) => _buildCard(recs[i], compact: true),
     );
@@ -256,20 +352,55 @@ class _OutfitScreenState extends State<OutfitScreen> {
             const Icon(Icons.checkroom, size: 18),
             const SizedBox(width: 6),
             Expanded(child: Text(rec.name, style: TextStyle(fontWeight: FontWeight.bold, fontSize: compact ? 13 : 16), overflow: TextOverflow.ellipsis)),
+            if (rec.score != null)
+              Padding(
+                padding: const EdgeInsets.only(right: 4),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                  decoration: BoxDecoration(
+                    color: Colors.blue.shade100,
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                  child: Text('AI', style: TextStyle(fontSize: compact ? 8 : 9, color: Colors.blue.shade800, fontWeight: FontWeight.bold)),
+                ),
+              ),
             IconButton(
               icon: Icon(isSaved ? Icons.favorite : Icons.favorite_border, size: compact ? 16 : 20,
                   color: isSaved ? Colors.red : Colors.grey),
               onPressed: () => _toggleSaved(rec, isSaved),
               padding: EdgeInsets.zero, constraints: const BoxConstraints(),
             ),
-            Chip(label: Text(rec.style, style: TextStyle(fontSize: compact ? 10 : 12)), materialTapTargetSize: MaterialTapTargetSize.shrinkWrap, visualDensity: VisualDensity.compact),
           ]),
+          Padding(
+            padding: const EdgeInsets.only(bottom: 4),
+            child: Chip(label: Text(rec.style, style: TextStyle(fontSize: compact ? 10 : 12)), materialTapTargetSize: MaterialTapTargetSize.shrinkWrap, visualDensity: VisualDensity.compact),
+          ),
           if (!compact || true) ...[
             const SizedBox(height: 4),
             Text(rec.description, style: TextStyle(color: Colors.grey[600], fontSize: compact ? 11 : 13), maxLines: compact ? 1 : 2, overflow: TextOverflow.ellipsis),
           ],
+          if (rec.score != null || rec.reason != null) ...[
+            const SizedBox(height: 4),
+            if (rec.score != null) Row(children: [
+              ...List.generate(5, (i) => Icon(
+                i < (rec.score! / 2).round() ? Icons.star : Icons.star_border,
+                size: 14, color: Colors.amber,
+              )),
+              const SizedBox(width: 4),
+              Text('${rec.score!.toStringAsFixed(0)}/10',
+                style: TextStyle(fontSize: 11, color: Colors.grey[500])),
+            ]),
+            if (rec.reason != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Text(rec.reason!, style: TextStyle(
+                  fontSize: compact ? 11 : 12, color: Colors.grey[600],
+                  fontStyle: FontStyle.italic,
+                ), maxLines: compact ? 2 : 3, overflow: TextOverflow.ellipsis),
+              ),
+          ],
           const Divider(),
-          ...rec.items.map((item) => Padding(
+          ...rec.items.take(compact ? 3 : rec.items.length).map((item) => Padding(
               padding: const EdgeInsets.symmetric(vertical: 4),
               child: Row(children: [
                 Container(
@@ -280,7 +411,8 @@ class _OutfitScreenState extends State<OutfitScreen> {
                   ),
                   child: item.imagePath != null
                     ? ClipRRect(borderRadius: BorderRadius.circular(8),
-                        child: Image.file(File(item.imagePath!), fit: BoxFit.cover))
+                        child: Image.file(File(item.imagePath!), width: 40, height: 40, fit: BoxFit.cover,
+                            cacheWidth: 80, cacheHeight: 80))
                     : const Icon(Icons.checkroom, color: Colors.white, size: 20),
                 ),
                 const SizedBox(width: 12),

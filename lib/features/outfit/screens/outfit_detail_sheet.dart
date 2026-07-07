@@ -78,8 +78,36 @@ class _OutfitDetailPageState extends State<OutfitDetailPage> {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
+          if (widget.recommendation.score != null) ...[
+            Row(children: [
+              ...List.generate(5, (i) => Icon(
+                i < (widget.recommendation.score! / 2).round() ? Icons.star : Icons.star_border,
+                size: 20, color: Colors.amber,
+              )),
+              const SizedBox(width: 6),
+              Text('${widget.recommendation.score!.toStringAsFixed(0)}/10',
+                style: TextStyle(fontSize: 13, color: Colors.grey[500])),
+            ]),
+            const SizedBox(height: 8),
+          ],
           Text(widget.recommendation.description,
             style: TextStyle(color: Colors.grey[600], fontSize: 14)),
+          if (widget.recommendation.reason != null) ...[
+            const SizedBox(height: 8),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: Colors.blue.shade50,
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Icon(Icons.lightbulb_outline, size: 16, color: Colors.blue.shade700),
+                const SizedBox(width: 8),
+                Expanded(child: Text(widget.recommendation.reason!,
+                  style: TextStyle(fontSize: 13, color: Colors.blue.shade800))),
+              ]),
+            ),
+          ],
           const SizedBox(height: 16),
           Text('搭配清单', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: Colors.grey[800])),
           const SizedBox(height: 8),

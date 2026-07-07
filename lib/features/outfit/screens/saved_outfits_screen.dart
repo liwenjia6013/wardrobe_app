@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
 import '../../../core/app_settings.dart';
 import '../../../models/clothing.dart';
 import '../models/outfit_recommendation.dart';
@@ -63,10 +64,11 @@ class _SavedOutfitsScreenState extends State<SavedOutfitsScreen> {
                   ],
                 ))
               : _grid
-                  ? GridView.builder(
+                  ? MasonryGridView.count(
+                      crossAxisCount: 2,
+                      mainAxisSpacing: 8,
+                      crossAxisSpacing: 8,
                       padding: const EdgeInsets.all(8),
-                      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                        crossAxisCount: 2, childAspectRatio: 0.65, crossAxisSpacing: 8, mainAxisSpacing: 8),
                       itemCount: _outfits.length,
                       itemBuilder: (_, i) => _buildCard(context, i),
                     )
@@ -91,14 +93,13 @@ class _SavedOutfitsScreenState extends State<SavedOutfitsScreen> {
         borderRadius: BorderRadius.circular(12),
         onTap: () => OutfitDetailPage.push(context, _buildRec(data, items)),
         child: Padding(
-        padding: EdgeInsets.all(_grid ? 10 : 16),
+        padding: const EdgeInsets.all(12),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
-            const Icon(Icons.checkroom, size: 20),
-            const SizedBox(width: 8),
+            const Icon(Icons.checkroom, size: 18),
+            const SizedBox(width: 6),
             Expanded(child: Text(data['name'] as String? ?? '',
                 style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16), overflow: TextOverflow.ellipsis)),
-            const Spacer(),
             IconButton(
               icon: const Icon(Icons.delete_outline, color: Colors.red, size: 20),
               onPressed: () async {
@@ -113,10 +114,12 @@ class _SavedOutfitsScreenState extends State<SavedOutfitsScreen> {
                 if (ok == true) _delete(index);
               },
             ),
-            if (style.isNotEmpty)
-              Chip(label: Text(style, style: const TextStyle(fontSize: 12))),
           ]),
-          const SizedBox(height: 4),
+          if (style.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: Chip(label: Text(style, style: const TextStyle(fontSize: 12)), materialTapTargetSize: MaterialTapTargetSize.shrinkWrap, visualDensity: VisualDensity.compact),
+            ),
           Text(desc, style: TextStyle(color: Colors.grey[600], fontSize: 13)),
           const Divider(),
           ...items.map((item) => Padding(

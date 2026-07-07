@@ -19,6 +19,7 @@ class ClothingListItem extends StatelessWidget {
   Widget build(BuildContext context) {
     return Card(
       margin: const EdgeInsets.symmetric(vertical: 4),
+      child: RepaintBoundary(
       child: ListTile(
         leading: ClipRRect(
           borderRadius: BorderRadius.circular(8),
@@ -26,7 +27,8 @@ class ClothingListItem extends StatelessWidget {
             width: 56,
             height: 56,
             child: item.imagePath != null
-                ? Image.file(File(item.imagePath!), fit: BoxFit.cover,
+                ? Image.file(File(item.imagePath!), width: 56, height: 56, fit: BoxFit.cover,
+                    cacheWidth: 112, cacheHeight: 112,
                     errorBuilder: (_, __, ___) => Icon(Icons.checkroom, color: Colors.grey[400]))
                 : Icon(Icons.checkroom, color: Colors.grey[400]),
           ),
@@ -39,6 +41,7 @@ class ClothingListItem extends StatelessWidget {
         ),
         onTap: onTap,
       ),
+    ),
     );
   }
 }

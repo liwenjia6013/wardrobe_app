@@ -17,7 +17,13 @@ class JsonExtractor {
         .trim();
     if (_isJson(cleaned)) return cleaned;
 
-    // 3) 找第一个 { 和最后一个 }
+    // ponytail: extract JSON array before single-object braces
+    final arrStart = cleaned.indexOf('[');
+    final arrEnd = cleaned.lastIndexOf(']');
+    if (arrStart >= 0 && arrEnd > arrStart) {
+      final arr = cleaned.substring(arrStart, arrEnd + 1);
+      if (_isJson(arr)) return arr;
+    }
     final braceResult = _extractBraces(cleaned);
     if (braceResult != null) return braceResult;
 

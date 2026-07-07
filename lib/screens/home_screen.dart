@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import '../models/clothing.dart';
 import '../services/clothing_repository.dart';
@@ -18,6 +19,7 @@ class _HomeScreenState extends State<HomeScreen> {
   final _repo = ClothingRepository();
   final _searchCtrl = TextEditingController();
   final _scrollCtrl = ScrollController();
+  Timer? _searchTimer;
 
   List<ClothingItem> _items = [];
   Map<String, int> _catCounts = {};
@@ -32,7 +34,7 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void initState() { super.initState(); _load(); }
   @override
-  void dispose() { _searchCtrl.dispose(); _scrollCtrl.dispose(); super.dispose(); }
+  void dispose() { _searchTimer?.cancel(); _searchCtrl.dispose(); _scrollCtrl.dispose(); super.dispose(); }
 
   Future<void> _load() async {
     setState(() => _loading = true);
@@ -104,7 +106,11 @@ class _HomeScreenState extends State<HomeScreen> {
             fillColor: Theme.of(context).colorScheme.surfaceContainerHighest.withAlpha(80),
             contentPadding: const EdgeInsets.symmetric(vertical: 0, horizontal: 16),
           ),
-          onChanged: (v) { _query = v; _load(); },
+          onChanged: (v) {
+            _query = v;
+            _searchTimer?.cancel();
+            _searchTimer = Timer(const Duration(milliseconds: 300), _load);
+          },
         ),
       ),
       // Category chips
